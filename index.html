@@ -31,6 +31,8 @@ button{cursor:pointer;min-height:44px;border:0;border-radius:99px;padding:0 20px
 #intro .main{background:var(--cream);color:var(--ink)}#intro .main:hover{background:#fff}
 #note{position:fixed;right:16px;top:16px;max-width:min(320px,60vw);background:var(--ink);padding:8px 14px;border-radius:12px;font-size:14px;line-height:1.35}
 body:has(#panel:not([hidden])) #note{display:none}
+#tap{position:fixed;transform:translateX(-50%);background:var(--cream);color:var(--ink);font-weight:700;padding:9px 18px;border-radius:99px;font-size:15px;line-height:1.3;pointer-events:none;white-space:nowrap;box-shadow:0 6px 18px #3a140a55;animation:tap 1.5s ease-in-out infinite}
+@keyframes tap{50%{translate:0 -6px}}
 #tip{position:fixed;left:0;top:0;background:var(--ink);padding:5px 12px;border-radius:99px;font-size:14px;pointer-events:none;white-space:nowrap}
 @media(max-width:760px){
 #intro{left:0;right:0;top:auto;bottom:0;width:auto;text-align:center;background:var(--terra);border-radius:24px 24px 0 0;padding:16px 16px max(18px,env(safe-area-inset-bottom))}
@@ -41,7 +43,7 @@ body:has(#panel:not([hidden])) #note{display:none}
 <section id="intro"><h1>Leave a gift for 2027</h1>
 <p id="count"><span id="cLoad">Wrap a gift, hang one decoration on the tree and write a message for the year ahead.</span><span id="cEmpty" hidden>The tree is waiting. Wrap the first gift, hang one decoration and write a message.</span><span id="cOpen" hidden>Tap any gift to open it.</span><span id="cAdd" hidden>Add yours, with a message for the year ahead.</span></p>
 <div><button class="main" id="start">Wrap my gift</button><button class="quiet" id="openGifts">See the gifts</button><button class="quiet" id="openList">Read the wishes</button></div></section>
-<div id="note" role="status" hidden></div><div id="tip" hidden></div>
+<div id="note" role="status" hidden></div><div id="tip" hidden></div><div id="tap" role="status" hidden></div>
 
 <style>
 #panel{position:fixed;right:24px;top:24px;bottom:24px;width:390px;background:var(--cream);color:var(--ink);border-radius:26px;display:flex;flex-direction:column;overflow:hidden}
@@ -263,8 +265,15 @@ const setDeco=(o,a,y)=>{const r=surf(y)+.14;o.position.set(Math.sin(a)*r,y,Math.
 function freeSpot(a,y){for(let i=0;i<70;i++){const q=i*2.4,d=.09*Math.sqrt(i)*1.4,yy=clamp(y+Math.sin(q)*d,1.75,7.1),aa=a+Math.cos(q)*d/Math.max(.5,surf(yy)),r=surf(yy),p=[Math.sin(aa)*r,yy,Math.cos(aa)*r];
  if(![...items.values()].some(t=>t.id!==me&&Math.hypot(p[0]-t.deco.position.x,p[1]-t.deco.position.y,p[2]-t.deco.position.z)<.44))return[aa,yy]}return[a,y]}
 
+/* where a new decoration starts: a random pick among the emptiest areas, front first */
+function emptySpot(){const P=[...items.values()].filter(t=>t.id!==me).map(t=>t.deco.position),L=[];
+ for(let i=0;i<500;i++){const y=1.95+(1-Math.sqrt(1-Math.random()*.97))*5.1,a=(Math.random()*2-1)*Math.PI,r=surf(y)+.14,x=Math.sin(a)*r,z=Math.cos(a)*r;
+  let d=1.6;for(const p of P)d=Math.min(d,Math.hypot(p.x-x,p.y-y,p.z-z));L.push([d*(1-.14*(1-Math.cos(a))),a,y])}
+ L.sort((p,q)=>q[0]-p[0]);const top=L.filter(p=>p[0]>=L[0][0]*.82),s=top[Math.random()*top.length|0];return[s[1],s[2]]}
+let tapT;function tapHint(x,ms){const h=$('tap');clearTimeout(tapT);h.hidden=!x;if(!x)return;h.textContent=x;rect=free();h.style.left=rect.x+rect.w/2+'px';h.style.top=rect.y+rect.h-(phone()?50:76)+'px';if(ms)tapT=setTimeout(()=>h.hidden=true,ms)}
+
 /* ---------- state ---------- */
-const items=new Map();let me='',mode='home',step=0,draft=null,bench=null,ghost=null,current=null,saving=false,ready=false;
+const items=new Map();let me='',mode='home',step=0,draft=null,bench=null,ghost=null,current=null,saving=false,ready=false,refresh=()=>{};
 const shadow=()=>{R.shadowMap.needsUpdate=true};
 const order=()=>[...items.values()].sort((a,b)=>a.g.at-b.g.at||(a.id<b.id?-1:1));
 function apply(list){const seen=new Set;list.forEach(({id,g,pending})=>{seen.add(id);g=clean(g);if(!g.name)return;const k=JSON.stringify(g),old=items.get(id);if(old)old.pending=pending;if(old&&old.k===k)return;if(old){drop(old.gift);drop(old.deco)}
@@ -272,7 +281,7 @@ function apply(list){const seen=new Set;list.forEach(({id,g,pending})=>{seen.add
  for(const[id,t]of items)if(!seen.has(id)){drop(t.gift);drop(t.deco);items.delete(id)}
  order().forEach((t,i)=>{const s=slot(i);t.slot=s;t.gift.position.set(s.x,0,s.z);t.gift.rotation.y=s.a+((i*37%11)/11-.5)*.35});
  const n=items.size;$('cLoad').hidden=true;$('cEmpty').hidden=!!n;$('cOpen').hidden=!n||!items.has(me);$('cAdd').hidden=!n||items.has(me);
- $('start').textContent=items.has(me)?'Open my gift':'Wrap my gift';hideMine();shadow();if(mode==='list')drawList();if(mode==='read'&&!items.has(current))home()}
+ $('start').textContent=items.has(me)?'Open my gift':'Wrap my gift';hideMine();shadow();if(bench){rebuildBench();frame()}if(mode==='list')drawList();if(mode==='read'&&!items.has(current))home()}
 function hideMine(){const t=items.get(me);if(t)t.gift.visible=t.deco.visible=mode!=='make'}
 
 /* ---------- camera ---------- */
@@ -306,10 +315,10 @@ function swatches(t,k,after){const f=group(t),r=el('div','row');f.append(r);cons
  COLORS.forEach(([n,c])=>{const b=btn('','sw',()=>{draft[k]=c;mark();after()});b.dataset.c=c;b.style.setProperty('--c',c);b.setAttribute('aria-label',n);r.append(b)});
  const l=el('label','sw'),i=el('input');i.type='color';i.value=draft[k];i.id='pick-'+k;i.setAttribute('aria-label','Pick any colour');i.oninput=()=>{draft[k]=i.value;mark();after()};l.append(i);r.append(l);mark();return{f,mark}}
 function rebuildBench(pop){const r=bench?bench.rotation.y:-.45;if(bench)drop(bench);bench=gift(draft);bench.position.copy(benchPos());bench.rotation.y=r;S.add(bench);if(pop)tween(260,k=>bench&&bench.scale.setScalar(.92+.08*k));shadow()}
-function make(){const old=items.get(me);if(!draft)draft=old?{...old.g}:clean({...rand(),name:'',msg:'',deco:0,dc:DEFC[0],a:0,y:4.4});mode='make';zoom=1;hideMine();go(step)}
+function make(){const old=items.get(me);if(!draft)draft=old?{...old.g,put:1}:clean({...rand(),name:'',msg:'',deco:0,dc:DEFC[0],a:0,y:4.4});mode='make';zoom=1;hideMine();go(step);refresh()}
 const pick=a=>a[Math.random()*a.length|0];
 function rand(){const p=pick(COLORS)[1];let r;do r=pick(COLORS)[1];while(r===p);let pc;do pc=pick(COLORS)[1];while(Math.abs(lum(pc)-lum(p))<.22);return{pc,w:.45+Math.random()*.9,h:.4+Math.random()*.95,d:.45+Math.random()*.7,paper:p,pat:Math.random()*8|0,ribbon:r}}
-function go(s){step=s;if(ghost){drop(ghost);ghost=null}
+function go(s){step=s;tapHint();if(ghost){drop(ghost);ghost=null}
  if(s<2)rebuildBench();else if(bench){drop(bench);bench=null}
  [giftStep,msgStep,decoStep][s]();frame()}
 function giftStep(){show('Wrap your gift');
@@ -330,11 +339,11 @@ function msgStep(){show('Write your message');
  const er=el('p','hint err');er.id='saveErr';er.setAttribute('role','alert');$('body').prepend(er);
  const sb=btn(items.has(me)?'Save my changes':'Put it under the tree','main',()=>{draft.name=draft.name.trim();draft.msg=draft.msg.trim();h.className=draft.name?'hint':'hint err';h.textContent=draft.name?'Shown on the gift tag.':'Add your name so people know who the gift is from.';if(!draft.name)return i.focus();if(!draft.msg){c.className='hint err';c.textContent='Write a message to put inside the gift.';return a.focus()}save()});sb.id='save';$('foot').append(btn('Back','quiet',()=>{if(!saving)go(2)}),sb)}
 function setGhost(){if(ghost)drop(ghost);ghost=deco(draft.deco,draft.dc);setDeco(ghost,draft.a,draft.y);world.add(ghost)}
-function decoStep(){show('Hang one decoration');$('body').append(el('p','hint','Pick one, then tap the tree where you want it. Drag to turn the tree.'));
+function decoStep(){show('Hang one decoration');const w=el('p','hint','We picked an empty spot for you. Tap anywhere on the tree to move it, or drag to turn the tree.'),mv=btn('Try another spot','chip',()=>{[draft.a,draft.y]=emptySpot();setGhost();goal.a=near(draft.a)});w.style.marginBottom='8px';mv.style.marginBottom='16px';$('body').append(w,mv);
  const g=el('div','tiles');g.style.marginBottom='18px';$('body').append(g);
  DECOS.forEach((n,i)=>{const b=btn('','tile',()=>{draft.deco=i;draft.dc=DEFC[i];setGhost();const s=$('body').scrollTop;decoStep();$('body').scrollTop=s});b.append(pics[i],el('span','',n));b.classList.toggle('on',i===draft.deco);b.setAttribute('aria-pressed',i===draft.deco);g.append(b)});
  swatches(['Bauble','Icing','Snowflake','Stripe','Bell','Stocking','Bow','Bulb','Cup sleeve','Paper','Pyramid','Medal'][draft.deco]+' colour','dc',setGhost);
- if(!ghost){[draft.a,draft.y]=freeSpot(draft.a,draft.y);goal.a=near(draft.a);setGhost()}
+ if(!ghost){[draft.a,draft.y]=draft.put?freeSpot(draft.a,draft.y):emptySpot();draft.put=1;goal.a=near(draft.a);setGhost();if(!draft.tapped)tapHint('Tap the tree to move it')}
  $('foot').append(btn('Back','quiet',()=>go(0)),btn('Next: message','main',()=>go(1)))}
 async function save(){if(saving)return;saving=true;$('save').disabled=true;$('save').textContent='Placing your gift…';const old=items.get(me),g=clean({...draft,at:old?old.g.at:Date.now()});
  try{await store.save(g)}catch(e){console.error(e);saving=false;if($('save')){$('save').disabled=false;$('save').textContent='Try again'}if($('saveErr')){$('saveErr').textContent=e&&e.say||'Your gift was not saved. Check your connection, then try again.';$('body').scrollTop=0}return}
@@ -406,7 +415,7 @@ function drawGifts(){giftPics();const s=$('body').scrollTop;$('body').replaceChi
  const g=el('div','tiles gifts');order().reverse().forEach(t=>{const b=btn('','tile',()=>read(t.id)),n=el('span','',t.g.name);n.dir='auto';b.append(t.pic,n);g.append(b)});$('body').append(g);$('body').scrollTop=s}
 function drawList(){if(gallery)return drawGifts();const s=$('body').scrollTop;$('body').replaceChildren();if(!items.size)$('body').append(el('p','','No wishes yet. Yours can be the first.'));order().reverse().forEach(t=>{const b=btn('','wish',()=>read(t.id)),n=el('b','',t.g.name),m=el('span','',t.g.msg);n.dir=m.dir='auto';b.append(n,m);$('body').append(b)});$('body').scrollTop=s}
 function list(g){shut();gallery=g;mode='list';show(g?'Gifts under the tree':'Wishes for 2027');$('foot').hidden=true;drawList();frame(true)}
-function home(){shut();if(bench){drop(bench);bench=null}if(ghost){drop(ghost);ghost=null}mode='home';zoom=1;$('panel').hidden=true;$('intro').hidden=false;$('ptitle').removeAttribute('dir');hideMine();shadow();frame()}
+function home(){shut();tapHint();if(bench){drop(bench);bench=null}if(ghost){drop(ghost);ghost=null}mode='home';zoom=1;$('panel').hidden=true;$('intro').hidden=false;$('ptitle').removeAttribute('dir');hideMine();shadow();frame()}
 $('start').onclick=()=>items.has(me)?read(me):make();$('openList').onclick=()=>list(false);$('openGifts').onclick=()=>list(true);$('close').onclick=()=>{if(!saving)home()};
 addEventListener('keydown',e=>{if(e.key==='Escape'&&mode!=='home'&&!saving)home()});
 
@@ -420,7 +429,7 @@ cv.onpointermove=e=>{const p=ptr.get(e.pointerId);if(!p){if(e.pointerType==='mou
  if(ptr.size===2){const[a,b]=[...ptr.values()],d=Math.hypot(a[0]-b[0],a[1]-b[1]);if(pinch)setZoom(pinch/d);pinch=d;return}
  if(mode==='make'&&step<2){if(bench)bench.rotation.y+=dx*.01;return}goal.a-=dx*.007;goal.p=clamp(goal.p+dy*.004,-.02,.9)};
 cv.onpointerup=cv.onpointercancel=e=>{const one=ptr.size===1;ptr.delete(e.pointerId);if(e.type!=='pointerup'||!one||moved>9)return;
- if(mode==='make'){if(step===2&&!saving){aim(e);const h=ray.intersectObject(target)[0];if(h){[draft.a,draft.y]=freeSpot(Math.atan2(h.point.x,h.point.z),clamp(h.point.y,1.75,7.1));setGhost()}}return}
+ if(mode==='make'){if(step===2&&!saving){aim(e);const h=ray.intersectObject(target)[0];if(h){[draft.a,draft.y]=freeSpot(Math.atan2(h.point.x,h.point.z),clamp(h.point.y,1.75,7.1));draft.tapped=1;setGhost();tapHint('Nice spot! Tap again to move it',2600)}}return}
  const t=hit(e);if(t)read(t.id)};
 cv.onpointerleave=()=>{$('tip').hidden=true};
 function setZoom(f){const z=clamp(zoom*f,.35,1.9);goal.d*=z/zoom;zoom=z}
@@ -448,7 +457,7 @@ async function connect(){
  if(SAVE_URL){let k=keep.get('gift-tree-key');if(!k||!k.id){k={id:uid(),key:uid()};keep.set('gift-tree-key',k)}me=k.id;
   const load=async()=>{const r=await fetch(SAVE_URL+'?id='+k.id+'&key='+k.key);const j=await r.json();if(!Array.isArray(j.gifts))throw Error('bad reply');if(!saving)apply(j.gifts)};
   store={async save(g){const r=await fetch(SAVE_URL,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({id:k.id,key:k.key,g})});const j=await r.json();if(!j.ok)throw Error(j.error)}};
-  const pull=()=>load().then(()=>tell(''),e=>{console.error(e);tell('Gifts could not load. Trying again shortly.')});await pull();setInterval(()=>{if(!document.hidden&&(mode==='home'||mode==='list'))pull()},60000);return}
+  const pull=()=>load().then(()=>tell(''),e=>{console.error(e);tell('Gifts could not load. Trying again shortly.')});refresh=pull;await pull();setInterval(()=>{if(!document.hidden&&(mode==='home'||mode==='list'))pull()},60000);return}
  if(window.claude&&claude.use){tell('Loading the gifts…');const db=await later(claude.use('db'),12000),user=db&&await later(claude.use('user'),12000);let id=null;try{id=user&&await user.id()}catch(e){console.error(e)}
   if(db){me=id||'';let first=true;const col=db.collection('gifts');
    store={async save(g){if(!me)throw{say:'Sign in to Claude to leave a gift.'};try{await db.doc('gifts/'+me).set(g)}catch(e){console.error(e);throw{say:'Your gift was not saved. You may have view-only access: ask the owner to share this page with you as a Contributor.'}}}};
